@@ -5,12 +5,11 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.SkeletonEntity;
 import net.minecraft.entity.mob.ZombieEntity;
-import net.minecraft.entity.damage.DamageType;
-import net.minecraft.entity.damage.DamageTypes;
 import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -58,6 +57,11 @@ public class PhantomCombat implements ModInitializer {
                 // Keep battle participants from burning in daylight or from fire blocks.
                 clearFire(world, battle.summonId);
                 clearFire(world, battle.enemyId);
+                if (world.getTime() % 5L == 0L) {
+                    updateHealthLabel(world, battle.summonId, "PHANTOM — Zombie");
+                    updateHealthLabel(world, battle.enemyId, "ENEMY — Skeleton");
+                    player.sendMessage(Text.literal("§cHP " + healthBar(player) + " §f" + Math.ceil(player.getHealth()) + "/" + Math.ceil(player.getMaxHealth())), true);
+                }
             }
         });
 
@@ -73,7 +77,7 @@ public class PhantomCombat implements ModInitializer {
         );
     }
 
-    private static void clearFire(ServerWorld world, UUID id) {
+    private static void updateHealthLabel(ServerWorld world, UUID id, String title) {\n        Entity entity = world.getEntity(id);\n        if (entity instanceof LivingEntity living) {\n            living.setCustomName(Text.literal(title + "  " + healthBar(living) + "  " +\n                    (int) Math.ceil(living.getHealth()) + "/" + (int) Math.ceil(living.getMaxHealth())));\n            living.setCustomNameVisible(true);\n        }\n    }\n\n    private static String healthBar(LivingEntity entity) {\n        float ratio = Math.max(0.0F, Math.min(1.0F, entity.getHealth() / entity.getMaxHealth()));\n        int filled = Math.round(ratio * 10.0F);\n        return "§a" + "█".repeat(filled) + "§7" + "█".repeat(10 - filled);\n    }\n\n    private static void clearFire(ServerWorld world, UUID id) {
         Entity entity = world.getEntity(id);
         if (entity != null && entity.getFireTicks() > 0) entity.setFireTicks(0);
     }
