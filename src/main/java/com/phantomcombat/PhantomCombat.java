@@ -99,7 +99,7 @@ public class PhantomCombat implements ModInitializer {
         if (!(trigger instanceof MobEntity triggerMob) || !triggerMob.isAlive()) return;
         List<MobEntity> enemies = new ArrayList<>();
         enemies.add(triggerMob);
-        world.getEntitiesByClass(MobEntity.class, triggerMob.getBoundingBox().expand(3.0), mob -> mob.isAlive() && mob != triggerMob).stream().sorted(Comparator.comparingDouble(mob -> mob.squaredDistanceTo(triggerMob))).limit(3).forEach(enemies::add);
+        world.getEntitiesByClass(MobEntity.class, triggerMob.getBoundingBox().expand(3.0), mob -> mob.isAlive() && mob != triggerMob && mob.squaredDistanceTo(triggerMob) <= 9.0).stream().sorted(Comparator.comparingDouble(mob -> mob.squaredDistanceTo(triggerMob))).limit(3).forEach(enemies::add);
 
         Map<UUID, Boolean> previousAi = new HashMap<>();
         float yaw = player.getYaw();
