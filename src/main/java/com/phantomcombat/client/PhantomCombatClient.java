@@ -20,7 +20,7 @@ public class PhantomCombatClient implements ClientModInitializer {
             else if (normalized.equals("pc end")) endBattleCamera();
         });
 
-        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             String text = message.getString();
             if (text.contains("[PHANTOM_COMBAT_AMBUSH]") || text.contains("[PHANTOM_COMBAT_SURROUNDED]")) {
                 beginBattleCamera();
