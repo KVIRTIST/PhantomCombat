@@ -313,7 +313,8 @@ public class PhantomCombat implements ModInitializer {
 
     private static final class BattleSession {
         final ServerWorld world;
-        UUID summonId;\n        String summonType = "Zombie";
+        UUID summonId;
+        String summonType = "Zombie";
         final List<UUID> enemyIds;
         final Map<UUID, Boolean> previousAi;
         final boolean trainingMode;
