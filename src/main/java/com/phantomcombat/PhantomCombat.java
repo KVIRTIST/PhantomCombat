@@ -232,8 +232,14 @@ public class PhantomCombat implements ModInitializer {
             source.sendFeedback(() -> Text.literal("§aПобеда! Все противники повержены. Используй /pc end."), false);
             return 1;
         }
-        enemy.damage(battle.world.getDamageSources().playerAttack(player), 6.0F);
-        source.sendFeedback(() -> Text.literal("§cATTACK! §fАтака наносит 6 урона."), false);
+        ItemStack held = player.getMainHandStack();
+        float attackDamage = (float) player.getAttributeValue(EntityAttributes.GENERIC_ATTACK_DAMAGE);
+        float cooldown = player.getAttackCooldownProgress(0.5F);
+        float damage = Math.max(1.0F, attackDamage * (0.2F + 0.8F * cooldown));
+        enemy.damage(battle.world.getDamageSources().playerAttack(player), damage);
+        String weaponName = held.isEmpty() ? "Кулак" : held.getName().getString();
+        source.sendFeedback(() -> Text.literal("§cATTACK! §f" + weaponName + " наносит " +
+                String.format(java.util.Locale.ROOT, "%.1f", damage) + " урона."), false);
         if (!enemy.isAlive()) source.sendFeedback(() -> Text.literal("§6ONE MORE! §fПротивник повержен."), false);
         return 1;
     }
@@ -247,8 +253,14 @@ public class PhantomCombat implements ModInitializer {
             source.sendFeedback(() -> Text.literal("§aВсе противники уже повержены."), false);
             return 1;
         }
-        enemy.damage(battle.world.getDamageSources().playerAttack(player), 10.0F);
-        source.sendFeedback(() -> Text.literal("§5SKILL: CLEAVE §f— тестовый навык наносит 10 урона."), false);
+        if (battle.summonId == null) {
+            source.sendError(Text.literal("Сначала выбери призыв в меню Phantom Combat."));
+            return 0;
+        }
+        float damage = "Skeleton".equals(battle.summonType) ? 8.0F : 10.0F;
+        enemy.damage(battle.world.getDamageSources().playerAttack(player), damage);
+        String skillName = "Skeleton".equals(battle.summonType) ? "PIERCING SHOT" : "POWER SLAM";
+        source.sendFeedback(() -> Text.literal("§5SKILL: " + skillName + " §f— " + damage + " урона."), false);
         if (!enemy.isAlive()) source.sendFeedback(() -> Text.literal("§6ONE MORE! §fПротивник повержен."), false);
         return 1;
     }
