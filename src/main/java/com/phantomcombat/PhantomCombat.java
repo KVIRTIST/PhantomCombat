@@ -246,7 +246,7 @@ public class PhantomCombat implements ModInitializer {
         return 1;
     }
 
-    private static int skill(ServerCommandSource source) {
+    private static int skill(ServerCommandSource source, String ability) {
         ServerPlayerEntity player = source.getPlayer();
         BattleSession battle = BATTLES.get(player.getUuid());
         if (battle == null) return noBattle(source);
@@ -259,9 +259,17 @@ public class PhantomCombat implements ModInitializer {
             source.sendError(Text.literal("Сначала выбери призыв в меню Phantom Combat."));
             return 0;
         }
-        float damage = "Skeleton".equals(battle.summonType) ? 8.0F : 10.0F;
+        String selected = ability.toLowerCase(java.util.Locale.ROOT);
+        if (selected.equals("default")) selected = "Skeleton".equals(battle.summonType) ? "piercing_shot" : "power_slam";
+        boolean skeleton = "Skeleton".equals(battle.summonType);
+        String skillName;
+        float damage;
+        if (skeleton && selected.equals("piercing_shot")) { skillName = "PIERCING SHOT"; damage = 8.0F; }
+        else if (skeleton && selected.equals("bone_volley")) { skillName = "BONE VOLLEY"; damage = 6.0F; }
+        else if (!skeleton && selected.equals("power_slam")) { skillName = "POWER SLAM"; damage = 10.0F; }
+        else if (!skeleton && selected.equals("ground_break")) { skillName = "GROUND BREAK"; damage = 7.0F; }
+        else { source.sendError(Text.literal("Эта способность недоступна для текущего призыва.")); return 0; }
         enemy.damage(battle.world.getDamageSources().playerAttack(player), damage);
-        String skillName = "Skeleton".equals(battle.summonType) ? "PIERCING SHOT" : "POWER SLAM";
         source.sendFeedback(() -> Text.literal("§5SKILL: " + skillName + " §f— " + damage + " урона."), false);
         if (!enemy.isAlive()) source.sendFeedback(() -> Text.literal("§6ONE MORE! §fПротивник повержен."), false);
         return 1;
