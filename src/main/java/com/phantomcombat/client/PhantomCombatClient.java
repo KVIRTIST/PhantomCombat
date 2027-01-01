@@ -1,6 +1,8 @@
 package com.phantomcombat.client;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -14,6 +16,13 @@ public class PhantomCombatClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(ClientCommandManager.literal("pcmenu").executes(context -> {
+                    MinecraftClient.getInstance().setScreen(new CombatMenuScreen());
+                    return 1;
+                })));
+
+
         ClientSendMessageEvents.COMMAND.register(command -> {
             String normalized = command.trim().toLowerCase();
             if (normalized.equals("pc start")) beginBattleCamera();
