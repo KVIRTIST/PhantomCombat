@@ -12,6 +12,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 public class PhantomCombatClient implements ClientModInitializer {
+    // The K key is a fallback if the client command is unavailable.
     private static KeyBinding openMenuKey;
 
     @Override
