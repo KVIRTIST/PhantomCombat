@@ -11,6 +11,9 @@ import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.SkeletonEntity;
 import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.item.ItemStack;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -62,7 +65,7 @@ public class PhantomCombat implements ModInitializer {
                 if (battle.summonId != null) clearFire(world, battle.summonId);
                 if (world.getTime() % 5L == 0L) {
                     for (UUID enemyId : battle.enemyIds) updateHealthLabel(world, enemyId, "ENEMY");
-                    if (battle.summonId != null) updateHealthLabel(world, battle.summonId, "PHANTOM — Zombie");
+                    if (battle.summonId != null) updateHealthLabel(world, battle.summonId, "PHANTOM — " + battle.summonType);
                     player.sendMessage(Text.literal("§cHP " + healthBar(player) + " §f" +
                             Math.ceil(player.getHealth()) + "/" + Math.ceil(player.getMaxHealth())), true);
                 }
@@ -73,6 +76,8 @@ public class PhantomCombat implements ModInitializer {
             dispatcher.register(CommandManager.literal("pc")
                 .then(CommandManager.literal("start").executes(ctx -> start(ctx.getSource())))
                 .then(CommandManager.literal("attack").executes(ctx -> attack(ctx.getSource())))
+                .then(CommandManager.literal("summon").then(CommandManager.argument("mob", StringArgumentType.word())
+                    .executes(ctx -> summon(ctx.getSource(), StringArgumentType.getString(ctx, "mob")))))
                 .then(CommandManager.literal("skill").executes(ctx -> skill(ctx.getSource())))
                 .then(CommandManager.literal("guard").executes(ctx -> guard(ctx.getSource())))
                 .then(CommandManager.literal("end").executes(ctx -> end(ctx.getSource())))
@@ -177,6 +182,39 @@ public class PhantomCombat implements ModInitializer {
         return 1;
     }
 
+    private static int summon(ServerCommandSource source, String mobName) {
+        ServerPlayerEntity player = source.getPlayer();
+        BattleSession battle = BATTLES.get(player.getUuid());
+        if (battle == null) return noBattle(source);
+        String type = mobName.toLowerCase();
+        if (!type.equals("zombie") && !type.equals("skeleton")) {
+            source.sendError(Text.literal("Выбери zombie или skeleton."));
+            return 0;
+        }
+        if (battle.summonId != null) {
+            BATTLE_ENTITIES.remove(battle.summonId);
+            Entity old = battle.world.getEntity(battle.summonId);
+            if (old != null) old.discard();
+        }
+        MobEntity phantom = type.equals("zombie")
+                ? EntityType.ZOMBIE.create(battle.world)
+                : EntityType.SKELETON.create(battle.world);
+        if (phantom == null) return 0;
+        Vec3d pos = player.getPos().add(2.0, 0.0, 1.0);
+        phantom.refreshPositionAndAngles(pos.x, pos.y, pos.z, player.getYaw(), 0.0F);
+        phantom.setCustomName(Text.literal("PHANTOM — " + (type.equals("zombie") ? "Zombie" : "Skeleton")));
+        phantom.setCustomNameVisible(true);
+        phantom.setAiDisabled(true);
+        phantom.setInvulnerable(true);
+        phantom.setPersistent();
+        battle.world.spawnEntity(phantom);
+        battle.summonId = phantom.getUuid();
+        battle.summonType = type.equals("zombie") ? "Zombie" : "Skeleton";
+        BATTLE_ENTITIES.add(phantom.getUuid());
+        source.sendFeedback(() -> Text.literal("§cPHANTOM §fпризвал: §e" + battle.summonType), false);
+        return 1;
+    }
+
     private static LivingEntity firstLivingEnemy(BattleSession battle) {
         for (UUID id : battle.enemyIds) {
             Entity entity = battle.world.getEntity(id);
@@ -263,7 +301,7 @@ public class PhantomCombat implements ModInitializer {
 
     private static final class BattleSession {
         final ServerWorld world;
-        final UUID summonId;
+        UUID summonId;\n        String summonType = "Zombie";
         final List<UUID> enemyIds;
         final Map<UUID, Boolean> previousAi;
         final boolean trainingMode;
