@@ -2,10 +2,16 @@ package com.phantomcombat;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.Hostile;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.SkeletonEntity;
 import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -13,16 +19,56 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class PhantomCombat implements ModInitializer {
     public static final String MOD_ID = "phantomcombat";
     private static final Map<UUID, BattleSession> BATTLES = new ConcurrentHashMap<>();
+    private static final Set<UUID> BATTLE_ENTITIES = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onInitialize() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (BATTLE_ENTITIES.contains(entity.getUuid()) && source.isIn(DamageTypeTags.IS_FIRE)) return false;
+            if (entity instanceof ServerPlayerEntity player && BATTLES.containsKey(player.getUuid())
+                    && source.getAttacker() != null && !BATTLE_ENTITIES.contains(source.getAttacker().getUuid())) return false;
+            return true;
+        });
+
+        // A real encounter begins from the first successful hit, whichever side lands it.
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
+            if (blocked || damageTaken <= 0.0F) return;
+            Entity attacker = source.getAttacker();
+            if (entity instanceof ServerPlayerEntity player && attacker instanceof MobEntity) {
+                beginEncounter(player, player.getServerWorld(), attacker, false);
+            } else if (entity instanceof MobEntity && attacker instanceof ServerPlayerEntity player) {
+                beginEncounter(player, player.getServerWorld(), entity, true);
+            }
+        });
+
+        ServerTickEvents.END_WORLD_TICK.register(world -> {
+            for (ServerPlayerEntity player : world.getPlayers()) {
+                BattleSession battle = BATTLES.get(player.getUuid());
+                if (battle == null || battle.world != world) continue;
+                for (MobEntity mob : world.getEntitiesByClass(MobEntity.class,
+                        player.getBoundingBox().expand(48.0), mob -> mob.getTarget() == player)) mob.setTarget(null);
+                for (UUID enemyId : battle.enemyIds) clearFire(world, enemyId);
+                if (battle.summonId != null) clearFire(world, battle.summonId);
+                if (world.getTime() % 5L == 0L) {
+                    for (UUID enemyId : battle.enemyIds) updateHealthLabel(world, enemyId, "ENEMY");
+                    if (battle.summonId != null) updateHealthLabel(world, battle.summonId, "PHANTOM — Zombie");
+                    player.sendMessage(Text.literal("§cHP " + healthBar(player) + " §f" +
+                            Math.ceil(player.getHealth()) + "/" + Math.ceil(player.getMaxHealth())), true);
+                }
+            }
+        });
+
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
             dispatcher.register(CommandManager.literal("pc")
                 .then(CommandManager.literal("start").executes(ctx -> start(ctx.getSource())))
@@ -35,56 +81,121 @@ public class PhantomCombat implements ModInitializer {
         );
     }
 
+    private static void beginEncounter(ServerPlayerEntity player, ServerWorld world, Entity trigger, boolean ambush) {
+        if (BATTLES.containsKey(player.getUuid())) return;
+        List<MobEntity> enemies = world.getEntitiesByClass(MobEntity.class,
+                player.getBoundingBox().expand(14.0),
+                mob -> mob.isAlive() && (mob instanceof Hostile || mob.getTarget() == player));
+        if (trigger instanceof MobEntity mob && mob.isAlive() && !enemies.contains(mob)) enemies.add(mob);
+        if (enemies.isEmpty()) return;
+
+        Map<UUID, Boolean> previousAi = new HashMap<>();
+        float yaw = player.getYaw();
+        double radians = Math.toRadians(yaw);
+        Vec3d forward = new Vec3d(-Math.sin(radians), 0.0, Math.cos(radians));
+        Vec3d right = new Vec3d(Math.cos(radians), 0.0, Math.sin(radians));
+
+        for (int i = 0; i < enemies.size(); i++) {
+            MobEntity mob = enemies.get(i);
+            previousAi.put(mob.getUuid(), mob.isAiDisabled());
+            mob.setTarget(null);
+            mob.setAiDisabled(true);
+            Vec3d destination;
+            if (ambush) {
+                double angle = (Math.PI * 2.0 * i / Math.max(1, enemies.size())) - Math.PI / 2.0;
+                destination = player.getPos().add(Math.cos(angle) * 3.8, 0.0, Math.sin(angle) * 3.8);
+            } else {
+                int row = i / 4;
+                int column = i % 4;
+                double lateral = (column - (Math.min(enemies.size(), 4) - 1) / 2.0) * 2.0;
+                destination = player.getPos().add(forward.multiply(5.0 + row * 2.0)).add(right.multiply(lateral));
+            }
+            mob.refreshPositionAndAngles(destination.x, destination.y, destination.z, player.getYaw() + 180.0F, 0.0F);
+            mob.setPersistent();
+            BATTLE_ENTITIES.add(mob.getUuid());
+        }
+
+        BattleSession session = new BattleSession(world, null, enemies.stream().map(Entity::getUuid).toList(), previousAi, false);
+        BATTLES.put(player.getUuid(), session);
+        String intro = ambush ? "§4[PHANTOM_COMBAT_SURROUNDED]" : "§4[PHANTOM_COMBAT_AMBUSH]";
+        player.sendMessage(Text.literal(intro), false);
+        player.sendMessage(Text.literal(ambush
+                ? "§cSURROUNDED! §fВраги окружили тебя — они застали тебя врасплох!"
+                : "§cAMBUSH! §fТы атаковал первым! Противники выстроились перед тобой."), false);
+    }
+
+    private static void updateHealthLabel(ServerWorld world, UUID id, String title) {
+        Entity entity = world.getEntity(id);
+        if (entity instanceof LivingEntity living) {
+            living.setCustomName(Text.literal(title + "  " + healthBar(living) + "  " +
+                    (int) Math.ceil(living.getHealth()) + "/" + (int) Math.ceil(living.getMaxHealth())));
+            living.setCustomNameVisible(true);
+        }
+    }
+
+    private static String healthBar(LivingEntity entity) {
+        float ratio = Math.max(0.0F, Math.min(1.0F, entity.getHealth() / entity.getMaxHealth()));
+        int filled = Math.round(ratio * 10.0F);
+        return "§a" + "█".repeat(filled) + "§7" + "█".repeat(10 - filled);
+    }
+
+    private static void clearFire(ServerWorld world, UUID id) {
+        Entity entity = world.getEntity(id);
+        if (entity != null && entity.getFireTicks() > 0) entity.setFireTicks(0);
+    }
+
     private static int start(ServerCommandSource source) {
         ServerPlayerEntity player = source.getPlayer();
-        UUID id = player.getUuid();
-        if (BATTLES.containsKey(id)) {
+        if (BATTLES.containsKey(player.getUuid())) {
             source.sendError(Text.literal("Phantom Combat: бой уже идёт. Используй /pc end."));
             return 0;
         }
-
         ServerWorld world = source.getWorld();
         Vec3d p = player.getPos();
         ZombieEntity zombie = EntityType.ZOMBIE.create(world);
         SkeletonEntity skeleton = EntityType.SKELETON.create(world);
-        if (zombie == null || skeleton == null) {
-            source.sendError(Text.literal("Не удалось создать мобов для боя."));
-            return 0;
-        }
-
+        if (zombie == null || skeleton == null) return 0;
         zombie.refreshPositionAndAngles(p.x + 2.0, p.y, p.z, 180.0F, 0.0F);
         zombie.setCustomName(Text.literal("PHANTOM — Zombie"));
         zombie.setCustomNameVisible(true);
         zombie.setAiDisabled(true);
         zombie.setPersistent();
         zombie.setInvulnerable(true);
-
         skeleton.refreshPositionAndAngles(p.x + 4.0, p.y, p.z, 180.0F, 0.0F);
         skeleton.setCustomName(Text.literal("Training Target"));
         skeleton.setCustomNameVisible(true);
         skeleton.setAiDisabled(true);
         skeleton.setPersistent();
-
         world.spawnEntity(zombie);
         world.spawnEntity(skeleton);
-        BATTLES.put(id, new BattleSession(world, zombie.getUuid(), skeleton.getUuid()));
+        BATTLES.put(player.getUuid(), new BattleSession(world, zombie.getUuid(), List.of(skeleton.getUuid()), Map.of(skeleton.getUuid(), true), true));
+        BATTLE_ENTITIES.add(zombie.getUuid());
+        BATTLE_ENTITIES.add(skeleton.getUuid());
         source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7— БОЙ НАЧАЛСЯ"), false);
         source.sendFeedback(() -> Text.literal("§fПризвана боевая сущность: §aZombie §7| Враг: Skeleton"), false);
         source.sendFeedback(() -> Text.literal("§eКоманды: /pc attack, /pc skill, /pc guard, /pc status, /pc end"), false);
         return 1;
     }
 
+    private static LivingEntity firstLivingEnemy(BattleSession battle) {
+        for (UUID id : battle.enemyIds) {
+            Entity entity = battle.world.getEntity(id);
+            if (entity instanceof LivingEntity living && living.isAlive()) return living;
+        }
+        return null;
+    }
+
     private static int attack(ServerCommandSource source) {
         ServerPlayerEntity player = source.getPlayer();
         BattleSession battle = BATTLES.get(player.getUuid());
         if (battle == null) return noBattle(source);
-        Entity enemy = battle.world.getEntity(battle.enemyId);
-        if (enemy == null || !enemy.isAlive()) {
-            source.sendFeedback(() -> Text.literal("§aПобеда! Противник повержен. Используй /pc end."), false);
+        LivingEntity enemy = firstLivingEnemy(battle);
+        if (enemy == null) {
+            source.sendFeedback(() -> Text.literal("§aПобеда! Все противники повержены. Используй /pc end."), false);
             return 1;
         }
         enemy.damage(battle.world.getDamageSources().playerAttack(player), 6.0F);
-        source.sendFeedback(() -> Text.literal("§cATTACK! §fАтака наносит 6 урона Skeleton."), false);
+        source.sendFeedback(() -> Text.literal("§cATTACK! §fАтака наносит 6 урона."), false);
         if (!enemy.isAlive()) source.sendFeedback(() -> Text.literal("§6ONE MORE! §fПротивник повержен."), false);
         return 1;
     }
@@ -93,9 +204,9 @@ public class PhantomCombat implements ModInitializer {
         ServerPlayerEntity player = source.getPlayer();
         BattleSession battle = BATTLES.get(player.getUuid());
         if (battle == null) return noBattle(source);
-        Entity enemy = battle.world.getEntity(battle.enemyId);
-        if (enemy == null || !enemy.isAlive()) {
-            source.sendFeedback(() -> Text.literal("§aПротивник уже повержен."), false);
+        LivingEntity enemy = firstLivingEnemy(battle);
+        if (enemy == null) {
+            source.sendFeedback(() -> Text.literal("§aВсе противники уже повержены."), false);
             return 1;
         }
         enemy.damage(battle.world.getDamageSources().playerAttack(player), 10.0F);
@@ -115,9 +226,11 @@ public class PhantomCombat implements ModInitializer {
     private static int status(ServerCommandSource source) {
         BattleSession battle = BATTLES.get(source.getPlayer().getUuid());
         if (battle == null) return noBattle(source);
-        Entity enemy = battle.world.getEntity(battle.enemyId);
-        String state = enemy == null || !enemy.isAlive() ? "побеждён" : "в бою";
-        source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7| Zombie призван | Skeleton: " + state), false);
+        long alive = battle.enemyIds.stream().filter(id -> {
+            Entity e = battle.world.getEntity(id);
+            return e instanceof LivingEntity living && living.isAlive();
+        }).count();
+        source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7| Противников осталось: " + alive), false);
         return 1;
     }
 
@@ -125,15 +238,22 @@ public class PhantomCombat implements ModInitializer {
         ServerPlayerEntity player = source.getPlayer();
         BattleSession battle = BATTLES.remove(player.getUuid());
         if (battle == null) return noBattle(source);
-        removeEntity(battle.world, battle.summonId);
-        removeEntity(battle.world, battle.enemyId);
+        for (UUID enemyId : battle.enemyIds) {
+            BATTLE_ENTITIES.remove(enemyId);
+            Entity enemy = battle.world.getEntity(enemyId);
+            if (enemy instanceof MobEntity mob) {
+                mob.setAiDisabled(battle.previousAi.getOrDefault(enemyId, false));
+                if (battle.trainingMode) mob.discard();
+            }
+        }
+        if (battle.summonId != null) {
+            BATTLE_ENTITIES.remove(battle.summonId);
+            Entity summon = battle.world.getEntity(battle.summonId);
+            if (summon != null) summon.discard();
+        }
+        player.sendMessage(Text.literal("§4[PHANTOM_COMBAT_END]"), false);
         source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7— бой завершён."), false);
         return 1;
-    }
-
-    private static void removeEntity(ServerWorld world, UUID id) {
-        Entity entity = world.getEntity(id);
-        if (entity != null) entity.discard();
     }
 
     private static int noBattle(ServerCommandSource source) {
@@ -144,13 +264,17 @@ public class PhantomCombat implements ModInitializer {
     private static final class BattleSession {
         final ServerWorld world;
         final UUID summonId;
-        final UUID enemyId;
+        final List<UUID> enemyIds;
+        final Map<UUID, Boolean> previousAi;
+        final boolean trainingMode;
         boolean guarding;
 
-        BattleSession(ServerWorld world, UUID summonId, UUID enemyId) {
+        BattleSession(ServerWorld world, UUID summonId, List<UUID> enemyIds, Map<UUID, Boolean> previousAi, boolean trainingMode) {
             this.world = world;
             this.summonId = summonId;
-            this.enemyId = enemyId;
+            this.enemyIds = new ArrayList<>(enemyIds);
+            this.previousAi = new HashMap<>(previousAi);
+            this.trainingMode = trainingMode;
         }
     }
 }
