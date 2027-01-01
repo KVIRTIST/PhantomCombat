@@ -77,7 +77,22 @@ public class PhantomCombat implements ModInitializer {
         );
     }
 
-    private static void updateHealthLabel(ServerWorld world, UUID id, String title) {\n        Entity entity = world.getEntity(id);\n        if (entity instanceof LivingEntity living) {\n            living.setCustomName(Text.literal(title + "  " + healthBar(living) + "  " +\n                    (int) Math.ceil(living.getHealth()) + "/" + (int) Math.ceil(living.getMaxHealth())));\n            living.setCustomNameVisible(true);\n        }\n    }\n\n    private static String healthBar(LivingEntity entity) {\n        float ratio = Math.max(0.0F, Math.min(1.0F, entity.getHealth() / entity.getMaxHealth()));\n        int filled = Math.round(ratio * 10.0F);\n        return "§a" + "█".repeat(filled) + "§7" + "█".repeat(10 - filled);\n    }\n\n    private static void clearFire(ServerWorld world, UUID id) {
+    private static void updateHealthLabel(ServerWorld world, UUID id, String title) {
+        Entity entity = world.getEntity(id);
+        if (entity instanceof LivingEntity living) {
+            living.setCustomName(Text.literal(title + "  " + healthBar(living) + "  " +
+                    (int) Math.ceil(living.getHealth()) + "/" + (int) Math.ceil(living.getMaxHealth())));
+            living.setCustomNameVisible(true);
+        }
+    }
+
+    private static String healthBar(LivingEntity entity) {
+        float ratio = Math.max(0.0F, Math.min(1.0F, entity.getHealth() / entity.getMaxHealth()));
+        int filled = Math.round(ratio * 10.0F);
+        return "§a" + "█".repeat(filled) + "§7" + "█".repeat(10 - filled);
+    }
+
+    private static void clearFire(ServerWorld world, UUID id) {
         Entity entity = world.getEntity(id);
         if (entity != null && entity.getFireTicks() > 0) entity.setFireTicks(0);
     }
