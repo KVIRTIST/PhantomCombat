@@ -71,6 +71,11 @@ public class PhantomCombat implements ModInitializer {
                     player.sendMessage(Text.literal("§cHP " + healthBar(player) + " §f" +
                             Math.ceil(player.getHealth()) + "/" + Math.ceil(player.getMaxHealth())), true);
                 }
+                boolean anyAlive = battle.enemyIds.stream().anyMatch(id -> {
+                    Entity enemy = world.getEntity(id);
+                    return enemy instanceof LivingEntity living && living.isAlive();
+                });
+                if (!anyAlive) finishBattle(player, battle, true);
             }
         });
 
@@ -296,8 +301,28 @@ public class PhantomCombat implements ModInitializer {
 
     private static int end(ServerCommandSource source) {
         ServerPlayerEntity player = source.getPlayer();
-        BattleSession battle = BATTLES.remove(player.getUuid());
+        BattleSession battle = BATTLES.get(player.getUuid());
         if (battle == null) return noBattle(source);
+        finishBattle(player, battle, false);
+        return 1;
+    }
+
+    private static int setBattleMode(ServerCommandSource source, boolean enabled) {
+        ServerPlayerEntity player = source.getPlayer();
+        if (enabled) {
+            BATTLE_MODE_DISABLED.remove(player.getUuid());
+            source.sendFeedback(() -> Text.literal("§aPHANTOM COMBAT: автоматические пошаговые бои включены."), false);
+        } else {
+            BATTLE_MODE_DISABLED.add(player.getUuid());
+            BattleSession battle = BATTLES.get(player.getUuid());
+            if (battle != null) finishBattle(player, battle, false);
+            source.sendFeedback(() -> Text.literal("§ePHANTOM COMBAT: режим пошаговых боёв выключен."), false);
+        }
+        return 1;
+    }
+
+    private static void finishBattle(ServerPlayerEntity player, BattleSession battle, boolean victory) {
+        if (!BATTLES.remove(player.getUuid(), battle)) return;
         for (UUID enemyId : battle.enemyIds) {
             BATTLE_ENTITIES.remove(enemyId);
             Entity enemy = battle.world.getEntity(enemyId);
@@ -312,8 +337,8 @@ public class PhantomCombat implements ModInitializer {
             if (summon != null) summon.discard();
         }
         player.sendMessage(Text.literal("§4[PHANTOM_COMBAT_END]"), false);
-        source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7— бой завершён."), false);
-        return 1;
+        if (victory) player.sendMessage(Text.literal("§aVICTORY! §fВсе противники повержены. Возвращайся к обычному выживанию!"), false);
+        else player.sendMessage(Text.literal("§cPHANTOM COMBAT §7— бой завершён."), false);
     }
 
     private static int noBattle(ServerCommandSource source) {
