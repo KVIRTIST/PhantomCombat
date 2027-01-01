@@ -102,13 +102,13 @@ public class PhantomCombat implements ModInitializer {
             mob.setAiDisabled(true);
             Vec3d destination;
             if (ambush) {
-                double angle = (Math.PI * 2.0 * i / Math.max(1, enemies.size())) - Math.PI / 2.0;
-                destination = player.getPos().add(Math.cos(angle) * 3.8, 0.0, Math.sin(angle) * 3.8);
-            } else {
                 int row = i / 4;
                 int column = i % 4;
                 double lateral = (column - (Math.min(enemies.size(), 4) - 1) / 2.0) * 2.0;
                 destination = player.getPos().add(forward.multiply(5.0 + row * 2.0)).add(right.multiply(lateral));
+            } else {
+                double angle = (Math.PI * 2.0 * i / Math.max(1, enemies.size())) - Math.PI / 2.0;
+                destination = player.getPos().add(Math.cos(angle) * 3.8, 0.0, Math.sin(angle) * 3.8);
             }
             mob.refreshPositionAndAngles(destination.x, destination.y, destination.z, player.getYaw() + 180.0F, 0.0F);
             mob.setPersistent();
@@ -117,11 +117,11 @@ public class PhantomCombat implements ModInitializer {
 
         BattleSession session = new BattleSession(world, null, enemies.stream().map(Entity::getUuid).toList(), previousAi, false);
         BATTLES.put(player.getUuid(), session);
-        String intro = ambush ? "§4[PHANTOM_COMBAT_SURROUNDED]" : "§4[PHANTOM_COMBAT_AMBUSH]";
+        String intro = ambush ? "§4[PHANTOM_COMBAT_AMBUSH]" : "§4[PHANTOM_COMBAT_SURROUNDED]";
         player.sendMessage(Text.literal(intro), false);
         player.sendMessage(Text.literal(ambush
-                ? "§cSURROUNDED! §fВраги окружили тебя — они застали тебя врасплох!"
-                : "§cAMBUSH! §fТы атаковал первым! Противники выстроились перед тобой."), false);
+                ? "§cAMBUSH! §fТы атаковал первым! Противники выстроились перед тобой."
+                : "§cSURROUNDED! §fВраги окружили тебя — они застали тебя врасплох!"), false);
     }
 
     private static void updateHealthLabel(ServerWorld world, UUID id, String title) {
