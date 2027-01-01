@@ -1,0 +1,53 @@
+package com.phantomcombat.client;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.Perspective;
+
+public class PhantomCombatClient implements ClientModInitializer {
+    private static boolean inBattle;
+    private static Perspective previousPerspective = Perspective.FIRST_PERSON;
+    private static float cameraBlend;
+
+    @Override
+    public void onInitializeClient() {
+        ClientSendMessageEvents.COMMAND.register(command -> {
+            String normalized = command.trim().toLowerCase();
+            if (normalized.equals("pc start")) {
+                beginBattleCamera();
+            } else if (normalized.equals("pc end")) {
+                endBattleCamera();
+            }
+        });
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (inBattle) cameraBlend = Math.min(1.0F, cameraBlend + 0.035F);
+            else cameraBlend = Math.max(0.0F, cameraBlend - 0.035F);
+        });
+    }
+
+    private static void beginBattleCamera() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || inBattle) return;
+        previousPerspective = client.options.getPerspective();
+        inBattle = true;
+        client.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+    }
+
+    private static void endBattleCamera() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!inBattle) return;
+        inBattle = false;
+        if (client.player != null) client.options.setPerspective(previousPerspective);
+    }
+
+    public static boolean isInBattle() {
+        return inBattle;
+    }
+
+    public static float getCameraBlend() {
+        return cameraBlend;
+    }
+}
