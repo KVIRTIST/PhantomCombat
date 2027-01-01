@@ -23,6 +23,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ public class PhantomCombat implements ModInitializer {
     public static final String MOD_ID = "phantomcombat";
     private static final Map<UUID, BattleSession> BATTLES = new ConcurrentHashMap<>();
     private static final Set<UUID> BATTLE_ENTITIES = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> BATTLE_MODE_DISABLED = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onInitialize() {
@@ -48,9 +50,9 @@ public class PhantomCombat implements ModInitializer {
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
             if (blocked || damageTaken <= 0.0F) return;
             Entity attacker = source.getAttacker();
-            if (entity instanceof ServerPlayerEntity player && attacker instanceof MobEntity) {
+            if (entity instanceof ServerPlayerEntity player && attacker instanceof MobEntity && !BATTLE_MODE_DISABLED.contains(player.getUuid())) {
                 beginEncounter(player, player.getServerWorld(), attacker, false);
-            } else if (entity instanceof MobEntity && attacker instanceof ServerPlayerEntity player) {
+            } else if (entity instanceof MobEntity && attacker instanceof ServerPlayerEntity player && !BATTLE_MODE_DISABLED.contains(player.getUuid())) {
                 beginEncounter(player, player.getServerWorld(), entity, true);
             }
         });
@@ -78,7 +80,8 @@ public class PhantomCombat implements ModInitializer {
                 .then(CommandManager.literal("attack").executes(ctx -> attack(ctx.getSource())))
                 .then(CommandManager.literal("summon").then(CommandManager.argument("mob", StringArgumentType.word())
                     .executes(ctx -> summon(ctx.getSource(), StringArgumentType.getString(ctx, "mob")))))
-                .then(CommandManager.literal("skill").executes(ctx -> skill(ctx.getSource())))
+                .then(CommandManager.literal("skill").executes(ctx -> skill(ctx.getSource(), "default")).then(CommandManager.argument("ability", StringArgumentType.word()).executes(ctx -> skill(ctx.getSource(), StringArgumentType.getString(ctx, "ability")))))
+                .then(CommandManager.literal("mode").then(CommandManager.literal("on").executes(ctx -> setBattleMode(ctx.getSource(), true))).then(CommandManager.literal("off").executes(ctx -> setBattleMode(ctx.getSource(), false))))
                 .then(CommandManager.literal("guard").executes(ctx -> guard(ctx.getSource())))
                 .then(CommandManager.literal("end").executes(ctx -> end(ctx.getSource())))
                 .then(CommandManager.literal("status").executes(ctx -> status(ctx.getSource())))
@@ -88,11 +91,10 @@ public class PhantomCombat implements ModInitializer {
 
     private static void beginEncounter(ServerPlayerEntity player, ServerWorld world, Entity trigger, boolean ambush) {
         if (BATTLES.containsKey(player.getUuid())) return;
-        List<MobEntity> enemies = world.getEntitiesByClass(MobEntity.class,
-                player.getBoundingBox().expand(14.0),
-                mob -> mob.isAlive() && (mob instanceof HostileEntity || mob.getTarget() == player));
-        if (trigger instanceof MobEntity mob && mob.isAlive() && !enemies.contains(mob)) enemies.add(mob);
-        if (enemies.isEmpty()) return;
+        if (!(trigger instanceof MobEntity triggerMob) || !triggerMob.isAlive()) return;
+        List<MobEntity> enemies = new ArrayList<>();
+        enemies.add(triggerMob);
+        world.getEntitiesByClass(MobEntity.class, triggerMob.getBoundingBox().expand(3.0), mob -> mob.isAlive() && mob != triggerMob).stream().sorted(Comparator.comparingDouble(mob -> mob.squaredDistanceTo(triggerMob))).limit(3).forEach(enemies::add);
 
         Map<UUID, Boolean> previousAi = new HashMap<>();
         float yaw = player.getYaw();
