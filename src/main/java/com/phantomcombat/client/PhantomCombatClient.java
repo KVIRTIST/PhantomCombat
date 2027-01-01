@@ -6,16 +6,28 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.Perspective;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import org.lwjgl.glfw.GLFW;
 
 public class PhantomCombatClient implements ClientModInitializer {
     private static boolean inBattle;
     private static Perspective previousPerspective = Perspective.FIRST_PERSON;
     private static float cameraBlend;
+    private static KeyBinding openMenuKey;
 
     @Override
     public void onInitializeClient() {
+        openMenuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.phantomcombat.open_menu",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_M,
+                "category.phantomcombat"
+        ));
+
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommandManager.literal("pcmenu").executes(context -> {
                     MinecraftClient.getInstance().setScreen(new CombatMenuScreen());
@@ -43,6 +55,11 @@ public class PhantomCombatClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (openMenuKey.wasPressed()) {
+                if (client.player != null && client.currentScreen == null) {
+                    client.setScreen(new CombatMenuScreen());
+                }
+            }
             if (inBattle) cameraBlend = Math.min(1.0F, cameraBlend + 0.035F);
             else cameraBlend = Math.max(0.0F, cameraBlend - 0.035F);
         });
