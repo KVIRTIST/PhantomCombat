@@ -3,7 +3,7 @@ name: Build Phantom Combat
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master", "feature/combat-menu-0.2.1" ]
+    branches: [ "main", "master", "fix/combat-menu-0.2.1" ]
 
 permissions:
   contents: read
