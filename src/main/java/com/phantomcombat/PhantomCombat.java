@@ -2,10 +2,15 @@ package com.phantomcombat;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.SkeletonEntity;
 import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -14,15 +19,52 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class PhantomCombat implements ModInitializer {
     public static final String MOD_ID = "phantomcombat";
     private static final Map<UUID, BattleSession> BATTLES = new ConcurrentHashMap<>();
+    private static final Set<UUID> BATTLE_ENTITIES = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onInitialize() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            // Battle participants are temporarily immune to fire damage, without changing their equipment or traits.
+            if (BATTLE_ENTITIES.contains(entity.getUuid()) && source.isIn(DamageTypeTags.IS_FIRE)) {
+                return false;
+            }
+            // Nearby wildlife/hostile mobs cannot damage a player while their turn-based battle is active.
+            if (entity instanceof ServerPlayerEntity player && BATTLES.containsKey(player.getUuid())
+                    && source.getAttacker() != null && !BATTLE_ENTITIES.contains(source.getAttacker().getUuid())) {
+                return false;
+            }
+            return true;
+        });
+
+        ServerTickEvents.END_WORLD_TICK.register(world -> {
+            for (ServerPlayerEntity player : world.getPlayers()) {
+                BattleSession battle = BATTLES.get(player.getUuid());
+                if (battle == null || battle.world != world) continue;
+
+                // Clear hostile targets continuously; vanilla AI resumes naturally after /pc end.
+                for (MobEntity mob : world.getEntitiesByClass(MobEntity.class,
+                        player.getBoundingBox().expand(48.0), mob -> mob.getTarget() == player)) {
+                    mob.setTarget(null);
+                }
+
+                // Keep battle participants from burning in daylight or from fire blocks.
+                clearFire(world, battle.summonId);
+                clearFire(world, battle.enemyId);
+                if (world.getTime() % 5L == 0L) {
+                    updateHealthLabel(world, battle.summonId, "PHANTOM — Zombie");
+                    updateHealthLabel(world, battle.enemyId, "ENEMY — Skeleton");
+                    player.sendMessage(Text.literal("§cHP " + healthBar(player) + " §f" + Math.ceil(player.getHealth()) + "/" + Math.ceil(player.getMaxHealth())), true);
+                }
+            }
+        });
+
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
             dispatcher.register(CommandManager.literal("pc")
                 .then(CommandManager.literal("start").executes(ctx -> start(ctx.getSource())))
@@ -33,6 +75,26 @@ public class PhantomCombat implements ModInitializer {
                 .then(CommandManager.literal("status").executes(ctx -> status(ctx.getSource())))
             )
         );
+    }
+
+    private static void updateHealthLabel(ServerWorld world, UUID id, String title) {
+        Entity entity = world.getEntity(id);
+        if (entity instanceof LivingEntity living) {
+            living.setCustomName(Text.literal(title + "  " + healthBar(living) + "  " +
+                    (int) Math.ceil(living.getHealth()) + "/" + (int) Math.ceil(living.getMaxHealth())));
+            living.setCustomNameVisible(true);
+        }
+    }
+
+    private static String healthBar(LivingEntity entity) {
+        float ratio = Math.max(0.0F, Math.min(1.0F, entity.getHealth() / entity.getMaxHealth()));
+        int filled = Math.round(ratio * 10.0F);
+        return "§a" + "█".repeat(filled) + "§7" + "█".repeat(10 - filled);
+    }
+
+    private static void clearFire(ServerWorld world, UUID id) {
+        Entity entity = world.getEntity(id);
+        if (entity != null && entity.getFireTicks() > 0) entity.setFireTicks(0);
     }
 
     private static int start(ServerCommandSource source) {
@@ -68,6 +130,8 @@ public class PhantomCombat implements ModInitializer {
         world.spawnEntity(zombie);
         world.spawnEntity(skeleton);
         BATTLES.put(id, new BattleSession(world, zombie.getUuid(), skeleton.getUuid()));
+        BATTLE_ENTITIES.add(zombie.getUuid());
+        BATTLE_ENTITIES.add(skeleton.getUuid());
         source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7— БОЙ НАЧАЛСЯ"), false);
         source.sendFeedback(() -> Text.literal("§fПризвана боевая сущность: §aZombie §7| Враг: Skeleton"), false);
         source.sendFeedback(() -> Text.literal("§eКоманды: /pc attack, /pc skill, /pc guard, /pc status, /pc end"), false);
@@ -125,6 +189,8 @@ public class PhantomCombat implements ModInitializer {
         ServerPlayerEntity player = source.getPlayer();
         BattleSession battle = BATTLES.remove(player.getUuid());
         if (battle == null) return noBattle(source);
+        BATTLE_ENTITIES.remove(battle.summonId);
+        BATTLE_ENTITIES.remove(battle.enemyId);
         removeEntity(battle.world, battle.summonId);
         removeEntity(battle.world, battle.enemyId);
         source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7— бой завершён."), false);
