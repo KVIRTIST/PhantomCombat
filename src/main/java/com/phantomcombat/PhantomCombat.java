@@ -7,7 +7,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.mob.Hostile;
+import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.SkeletonEntity;
 import net.minecraft.entity.mob.ZombieEntity;
@@ -85,7 +85,7 @@ public class PhantomCombat implements ModInitializer {
         if (BATTLES.containsKey(player.getUuid())) return;
         List<MobEntity> enemies = world.getEntitiesByClass(MobEntity.class,
                 player.getBoundingBox().expand(14.0),
-                mob -> mob.isAlive() && (mob instanceof Hostile || mob.getTarget() == player));
+                mob -> mob.isAlive() && (mob instanceof HostileEntity || mob.getTarget() == player));
         if (trigger instanceof MobEntity mob && mob.isAlive() && !enemies.contains(mob)) enemies.add(mob);
         if (enemies.isEmpty()) return;
 
