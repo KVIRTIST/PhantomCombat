@@ -15,7 +15,6 @@ import org.lwjgl.glfw.GLFW;
 
 public class PhantomCombatClient implements ClientModInitializer {
     private static boolean inBattle;
-    private static Perspective previousPerspective = Perspective.FIRST_PERSON;
     private static float cameraBlend;
     private static KeyBinding openMenuKey;
 
@@ -68,7 +67,6 @@ public class PhantomCombatClient implements ClientModInitializer {
     private static void beginBattleCamera() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || inBattle) return;
-        previousPerspective = client.options.getPerspective();
         inBattle = true;
         client.options.setPerspective(Perspective.THIRD_PERSON_BACK);
     }
@@ -77,7 +75,7 @@ public class PhantomCombatClient implements ClientModInitializer {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!inBattle) return;
         inBattle = false;
-        if (client.player != null) client.options.setPerspective(previousPerspective);
+        if (client.player != null) client.options.setPerspective(Perspective.FIRST_PERSON);
     }
 
     public static boolean isInBattle() {
