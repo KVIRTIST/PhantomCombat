@@ -4,7 +4,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.mob.SkeletonEntity;
 import net.minecraft.entity.mob.ZombieEntity;
 import net.minecraft.server.command.CommandManager;
@@ -46,8 +45,8 @@ public class PhantomCombat implements ModInitializer {
 
         ServerWorld world = source.getWorld();
         Vec3d p = player.getPos();
-        ZombieEntity zombie = EntityType.ZOMBIE.create(world, SpawnReason.TRIGGERED);
-        SkeletonEntity skeleton = EntityType.SKELETON.create(world, SpawnReason.TRIGGERED);
+        ZombieEntity zombie = EntityType.ZOMBIE.create(world);
+        SkeletonEntity skeleton = EntityType.SKELETON.create(world);
         if (zombie == null || skeleton == null) {
             source.sendError(Text.literal("Не удалось создать мобов для боя."));
             return 0;
@@ -84,7 +83,7 @@ public class PhantomCombat implements ModInitializer {
             source.sendFeedback(() -> Text.literal("§aПобеда! Противник повержен. Используй /pc end."), false);
             return 1;
         }
-        enemy.damage(battle.world, battle.world.getDamageSources().playerAttack(player), 6.0F);
+        enemy.damage(battle.world.getDamageSources().playerAttack(player), 6.0F);
         source.sendFeedback(() -> Text.literal("§cATTACK! §fАтака наносит 6 урона Skeleton."), false);
         if (!enemy.isAlive()) source.sendFeedback(() -> Text.literal("§6ONE MORE! §fПротивник повержен."), false);
         return 1;
@@ -99,7 +98,7 @@ public class PhantomCombat implements ModInitializer {
             source.sendFeedback(() -> Text.literal("§aПротивник уже повержен."), false);
             return 1;
         }
-        enemy.damage(battle.world, battle.world.getDamageSources().playerAttack(player), 10.0F);
+        enemy.damage(battle.world.getDamageSources().playerAttack(player), 10.0F);
         source.sendFeedback(() -> Text.literal("§5SKILL: CLEAVE §f— тестовый навык наносит 10 урона."), false);
         if (!enemy.isAlive()) source.sendFeedback(() -> Text.literal("§6ONE MORE! §fПротивник повержен."), false);
         return 1;
