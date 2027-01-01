@@ -251,6 +251,7 @@ public class PhantomCombat implements ModInitializer {
             Entity summon = battle.world.getEntity(battle.summonId);
             if (summon != null) summon.discard();
         }
+        player.sendMessage(Text.literal("§4[PHANTOM_COMBAT_END]"), false);
         source.sendFeedback(() -> Text.literal("§cPHANTOM COMBAT §7— бой завершён."), false);
         return 1;
     }
