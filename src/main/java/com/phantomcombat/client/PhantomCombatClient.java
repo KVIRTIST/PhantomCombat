@@ -1,6 +1,7 @@
 package com.phantomcombat.client;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
@@ -15,11 +16,21 @@ public class PhantomCombatClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientSendMessageEvents.COMMAND.register(command -> {
             String normalized = command.trim().toLowerCase();
-            if (normalized.equals("pc start")) {
+            if (normalized.equals("pc start")) beginBattleCamera();
+            else if (normalized.equals("pc end")) endBattleCamera();
+        });
+
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            String text = message.getString();
+            if (text.contains("[PHANTOM_COMBAT_AMBUSH]") || text.contains("[PHANTOM_COMBAT_SURROUNDED]")) {
                 beginBattleCamera();
-            } else if (normalized.equals("pc end")) {
-                endBattleCamera();
+                return false;
             }
+            if (text.contains("[PHANTOM_COMBAT_END]")) {
+                endBattleCamera();
+                return false;
+            }
+            return true;
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
